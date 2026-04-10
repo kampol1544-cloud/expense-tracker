@@ -35,16 +35,18 @@ export function AuthPage() {
       })
       if (error) setError(errorTH(error.message))
     } else {
-      const { error } = await supabase.auth.signUp({
+      const { data, error } = await supabase.auth.signUp({
         email:    email.trim().toLowerCase(),
         password,
       })
       if (error) {
         setError(errorTH(error.message))
+      } else if (!data.session) {
+        // Supabase "Confirm email" is still ON — session not created yet
+        setError('กรุณาไปที่ Supabase Dashboard → Authentication → Providers → Email → ปิด "Confirm email" แล้วลองใหม่')
       } else {
+        // session created immediately — AuthContext will pick it up automatically
         setInfo('สมัครสำเร็จ! กำลังเข้าสู่ระบบ...')
-        // auto-login after signup
-        await supabase.auth.signInWithPassword({ email: email.trim().toLowerCase(), password })
       }
     }
 
