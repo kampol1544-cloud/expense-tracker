@@ -1,0 +1,398 @@
+import { useEffect, useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
+import { supabase } from '@/lib/supabase'
+import { useAuth } from '@/context/AuthContext'
+import { useCategories } from '@/hooks/useCategories'
+import { useSuppliers } from '@/hooks/useSuppliers'
+import { formatCurrency, todayISO } from '@/lib/utils'
+import { ExpenseSheet } from '@/components/household/ExpenseSheet'
+import { BusinessExpenseSheet } from '@/components/business/BusinessExpenseSheet'
+import { SwipeableItem } from '@/components/household/SwipeableItem'
+import { CHANNEL_META } from '@/components/business/ChannelPicker'
+import {
+  ShoppingCart, Briefcase, Clock, ChevronRight, AlertCircle,
+  Wallet, TrendingDown,
+} from 'lucide-react'
+
+function greeting() {
+  const h = new Date().getHours()
+  if (h < 12) return 'อรุณสวัสดิ์'
+  if (h < 17) return 'สวัสดีตอนบ่าย'
+  return 'สวัสดีตอนเย็น'
+}
+
+const PM_LABEL = { cash: 'เงินสด', credit_card: 'บัตรเครดิต', transfer: 'โอน' }
+
+export function DashboardPage() {
+  const { user } = useAuth()
+  const { categories } = useCategories({ onlyActive: true })
+  const { suppliers } = useSuppliers()
+  const today = todayISO()
+
+  const [loading,        setLoading]        = useState(true)
+  const [todayHousehold, setTodayHousehold] = useState(0)
+  const [todayBusiness,  setTodayBusiness]  = useState(0)
+  const [budget,         setBudget]         = useState(null)
+  const [pendingCount,   setPendingCount]   = useState(0)
+  const [recentH,        setRecentH]        = useState([])
+  const [recentB,        setRecentB]        = useState([])
+
+  /* sheet state */
+  const [hSheetOpen,  setHSheetOpen]  = useState(false)
+  const [bSheetOpen,  setBSheetOpen]  = useState(false)
+  const [editH,       setEditH]       = useState(null)
+  const [editB,       setEditB]       = useState(null)
+
+  useEffect(() => { if (user) load() }, [user])
+
+  async function load() {
+    setLoading(true)
+    const uid = user.id
+    const [hTodayRes, bTodayRes, budgetRes, pendingRes, recentHRes, recentBRes] = await Promise.all([
+      supabase.from('household_expenses').select('amount').eq('user_id', uid).eq('expense_date', today),
+      supabase.from('business_expenses').select('total_amount').eq('user_id', uid).eq('expense_date', today),
+      supabase.from('budgets').select('daily_budget').eq('user_id', uid).maybeSingle(),
+      supabase.from('business_expenses').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('payment_status', 'pending'),
+      supabase
+        .from('household_expenses')
+        .select('id, amount, payment_method, expense_date, note, created_at, categories(name, icon, color)')
+        .eq('user_id', uid)
+        .order('created_at', { ascending: false })
+        .limit(8),
+      supabase
+        .from('business_expenses')
+        .select('id, item_name, total_amount, unit_price, quantity, channel, payment_method, payment_status, expense_date, note, receipt_number, supplier_id, created_at, suppliers(name)')
+        .eq('user_id', uid)
+        .order('created_at', { ascending: false })
+        .limit(8),
+    ])
+
+    setTodayHousehold((hTodayRes.data ?? []).reduce((s, r) => s + Number(r.amount), 0))
+    setTodayBusiness((bTodayRes.data ?? []).reduce((s, r) => s + Number(r.total_amount), 0))
+    setBudget(budgetRes.data?.daily_budget ?? null)
+    setPendingCount(pendingRes.count ?? 0)
+    setRecentH(recentHRes.data ?? [])
+    setRecentB(recentBRes.data ?? [])
+    setLoading(false)
+  }
+
+  /* ── optimistic H ──────────────────────────────────────────── */
+  const [optimisticH, setOptimisticH] = useState([])
+
+  function onHAdd(item)            { setOptimisticH(p => [item, ...p]); setTodayHousehold(p => p + Number(item.amount)) }
+  function onHReplace(tid, real)   { setOptimisticH(p => p.map(i => i.id === tid ? real : i)) }
+  function onHRemove(tid)          { setOptimisticH(p => { const rem = p.find(i => i.id === tid); if (rem) setTodayHousehold(v => v - Number(rem.amount)); return p.filter(i => i.id !== tid) }) }
+  function onHSaved(updated)       { setRecentH(p => p.map(e => e.id === updated.id ? updated : e)); setOptimisticH(p => p.map(e => e.id === updated.id ? updated : e)) }
+
+  /* ── optimistic B ──────────────────────────────────────────── */
+  const [optimisticB, setOptimisticB] = useState([])
+
+  function onBAdd(item)            { setOptimisticB(p => [item, ...p]); setTodayBusiness(p => p + Number(item.total_amount)) }
+  function onBReplace(tid, real)   { setOptimisticB(p => p.map(i => i.id === tid ? real : i)) }
+  function onBRemove(tid)          { setOptimisticB(p => { const rem = p.find(i => i.id === tid); if (rem) setTodayBusiness(v => v - Number(rem.total_amount)); return p.filter(i => i.id !== tid) }) }
+  function onBSaved(updated)       { setRecentB(p => p.map(e => e.id === updated.id ? updated : e)); setOptimisticB(p => p.map(e => e.id === updated.id ? updated : e)) }
+
+  /* ── delete ────────────────────────────────────────────────── */
+  async function deleteH(id) {
+    const item = [...optimisticH, ...recentH].find(e => e.id === id)
+    setRecentH(p => p.filter(e => e.id !== id))
+    setOptimisticH(p => p.filter(e => e.id !== id))
+    if (item) setTodayHousehold(p => p - Number(item.amount))
+    await supabase.from('household_expenses').delete().eq('id', id)
+  }
+  async function deleteB(id) {
+    const item = [...optimisticB, ...recentB].find(e => e.id === id)
+    setRecentB(p => p.filter(e => e.id !== id))
+    setOptimisticB(p => p.filter(e => e.id !== id))
+    if (item) setTodayBusiness(p => p - Number(item.total_amount))
+    await supabase.from('business_expenses').delete().eq('id', id)
+  }
+
+  /* ── combined recent list (H + B merged by created_at) ──────── */
+  const combinedRecent = useMemo(() => {
+    const hIds = new Set(optimisticH.map(i => i.id))
+    const bIds = new Set(optimisticB.map(i => i.id))
+    const allH = [...optimisticH, ...recentH.filter(e => !hIds.has(e.id))].map(e => ({ ...e, _type: 'h' }))
+    const allB = [...optimisticB, ...recentB.filter(e => !bIds.has(e.id))].map(e => ({ ...e, _type: 'b' }))
+    return [...allH, ...allB]
+      .sort((a, b) => new Date(b.created_at ?? 0) - new Date(a.created_at ?? 0))
+      .slice(0, 8)
+  }, [optimisticH, optimisticB, recentH, recentB])
+
+  const budgetRemaining = budget !== null ? budget - todayHousehold : null
+  const budgetPct       = budget ? Math.min((todayHousehold / budget) * 100, 100) : 0
+  const budgetOver      = budgetRemaining !== null && budgetRemaining < 0
+
+  return (
+    <div className="pb-28 min-h-dvh bg-gray-50">
+
+      {/* ── gradient header ──────────────────────────────────── */}
+      <div className="bg-gradient-to-br from-indigo-600 to-violet-600 text-white px-4 pt-8 pb-6">
+        <p className="text-sm opacity-80 mb-0.5">{greeting()}</p>
+        <h1 className="text-2xl font-bold mb-4">Dashboard</h1>
+
+        <div className="grid grid-cols-2 gap-3">
+          {/* Household card */}
+          <div className="bg-white/20 backdrop-blur rounded-2xl p-3.5">
+            <div className="flex items-center gap-1.5 text-xs opacity-80 mb-1.5">
+              <ShoppingCart className="h-3.5 w-3.5" /> ครัวเรือนวันนี้
+            </div>
+            <p className="text-2xl font-bold">{formatCurrency(todayHousehold)}</p>
+          </div>
+
+          {/* Business card */}
+          <div className="bg-white/20 backdrop-blur rounded-2xl p-3.5">
+            <div className="flex items-center gap-1.5 text-xs opacity-80 mb-1.5">
+              <Briefcase className="h-3.5 w-3.5" /> ธุรกิจวันนี้
+            </div>
+            <p className="text-2xl font-bold">{formatCurrency(todayBusiness)}</p>
+          </div>
+        </div>
+
+        {/* Budget progress */}
+        {budget !== null && (
+          <div className="mt-3">
+            <div className="flex justify-between text-xs opacity-75 mb-1">
+              <span>งบรายวัน {formatCurrency(budget)}</span>
+              <span>{Math.round(budgetPct)}%</span>
+            </div>
+            <div className="h-2 bg-white/20 rounded-full overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all ${budgetPct >= 100 ? 'bg-red-400' : 'bg-white'}`}
+                style={{ width: `${budgetPct}%` }}
+              />
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="px-4 py-4 space-y-4">
+
+        {/* ── Budget remaining widget ──────────────────────────── */}
+        {budget === null ? (
+          <Link to="/settings">
+            <div className="flex items-center gap-4 rounded-2xl p-4 shadow-sm bg-white border border-dashed border-gray-300">
+              <div className="h-12 w-12 rounded-xl bg-gray-100 flex items-center justify-center shrink-0">
+                <Wallet className="h-6 w-6 text-gray-400" />
+              </div>
+              <div className="flex-1 min-w-0">
+                <p className="text-sm font-semibold text-muted-foreground">ยังไม่ได้ตั้งงบประมาณ</p>
+                <p className="text-xs text-primary underline">แตะเพื่อตั้งค่า →</p>
+              </div>
+            </div>
+          </Link>
+        ) : (
+          <div className={`flex items-center gap-4 rounded-2xl p-4 shadow-sm ${budgetOver ? 'bg-red-50 border border-red-200' : 'bg-white'}`}>
+            <div className={`h-12 w-12 rounded-xl flex items-center justify-center shrink-0 ${budgetOver ? 'bg-red-100' : 'bg-emerald-100'}`}>
+              {budgetOver
+                ? <TrendingDown className="h-6 w-6 text-red-600" />
+                : <Wallet className="h-6 w-6 text-emerald-600" />
+              }
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs text-muted-foreground">{budgetOver ? 'ใช้เกินงบรายวัน' : 'งบที่เหลือวันนี้'}</p>
+              <p className={`text-2xl font-bold ${budgetOver ? 'text-red-600' : 'text-emerald-600'}`}>
+                {budgetOver ? '−' : ''}{formatCurrency(Math.abs(budgetRemaining))}
+              </p>
+            </div>
+            <div className="text-right text-xs text-muted-foreground shrink-0">
+              <p>ตั้งไว้ {formatCurrency(budget)}</p>
+              <p>ใช้ไป {formatCurrency(todayHousehold)}</p>
+            </div>
+          </div>
+        )}
+
+        {/* ── Pending alert ────────────────────────────────────── */}
+        {pendingCount > 0 && (
+          <Link to="/business">
+            <div className="flex items-center gap-3 bg-amber-50 border border-amber-200 rounded-2xl p-4">
+              <AlertCircle className="h-5 w-5 text-amber-500 shrink-0" />
+              <div className="flex-1">
+                <p className="text-sm font-semibold text-amber-800">รอชำระ {pendingCount} รายการ</p>
+                <p className="text-xs text-amber-600">แตะเพื่อดูรายการที่ยังไม่ได้ชำระ</p>
+              </div>
+              <ChevronRight className="h-4 w-4 text-amber-400" />
+            </div>
+          </Link>
+        )}
+
+        {/* ── Quick add ────────────────────────────────────────── */}
+        <div>
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2 px-1">บันทึกรายจ่าย</p>
+          <div className="grid grid-cols-2 gap-3">
+            <button
+              onClick={() => { setEditH(null); setHSheetOpen(true) }}
+              className="flex items-center gap-3 bg-white rounded-2xl shadow-sm p-4 active:scale-[.97] transition-transform"
+            >
+              <div className="h-10 w-10 rounded-xl bg-blue-100 flex items-center justify-center shrink-0">
+                <ShoppingCart className="h-5 w-5 text-blue-600" />
+              </div>
+              <div className="text-left">
+                <p className="text-sm font-semibold">ครัวเรือน</p>
+                <p className="text-xs text-muted-foreground">เพิ่มรายจ่าย</p>
+              </div>
+            </button>
+
+            <button
+              onClick={() => { setEditB(null); setBSheetOpen(true) }}
+              className="flex items-center gap-3 bg-white rounded-2xl shadow-sm p-4 active:scale-[.97] transition-transform"
+            >
+              <div className="h-10 w-10 rounded-xl bg-violet-100 flex items-center justify-center shrink-0">
+                <Briefcase className="h-5 w-5 text-violet-600" />
+              </div>
+              <div className="text-left">
+                <p className="text-sm font-semibold">ธุรกิจ</p>
+                <p className="text-xs text-muted-foreground">เพิ่มรายจ่าย</p>
+              </div>
+            </button>
+          </div>
+        </div>
+
+        {/* ── Recent list (H + B combined) ─────────────────────── */}
+        <div>
+          <div className="flex items-center justify-between mb-3 px-1">
+            <div className="flex items-center gap-2">
+              <Clock className="h-4 w-4 text-muted-foreground" />
+              <p className="text-sm font-semibold">รายการล่าสุด</p>
+            </div>
+            <Link to="/household" className="flex items-center gap-0.5 text-xs text-primary">
+              ดูทั้งหมด <ChevronRight className="h-3 w-3" />
+            </Link>
+          </div>
+
+          {loading ? (
+            <div className="space-y-2">
+              {[1,2,3].map(i => <div key={i} className="h-16 rounded-2xl bg-white animate-pulse shadow-sm" />)}
+            </div>
+          ) : combinedRecent.length === 0 ? (
+            <div className="bg-white rounded-2xl shadow-sm p-8 text-center">
+              <p className="text-3xl mb-2">🛒</p>
+              <p className="text-sm text-muted-foreground">ยังไม่มีรายจ่าย</p>
+              <button onClick={() => setHSheetOpen(true)} className="text-primary text-sm font-medium underline mt-2">
+                + เพิ่มรายจ่ายแรก
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {combinedRecent.map(exp => (
+                exp._type === 'h'
+                  ? <HouseholdItem
+                      key={exp.id}
+                      exp={exp}
+                      onEdit={() => { setEditH(exp); setHSheetOpen(true) }}
+                      onDelete={() => deleteH(exp.id)}
+                    />
+                  : <BusinessItem
+                      key={exp.id}
+                      exp={exp}
+                      onEdit={() => { setEditB(exp); setBSheetOpen(true) }}
+                      onDelete={() => deleteB(exp.id)}
+                    />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* ── Shortcuts ────────────────────────────────────────── */}
+        <div>
+          <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wider mb-2 px-1">ทางลัด</p>
+          <div className="grid grid-cols-2 gap-3">
+            <Link to="/reports" className="flex items-center gap-3 bg-white rounded-2xl shadow-sm p-4">
+              <span className="text-2xl">📊</span>
+              <div>
+                <p className="text-sm font-semibold">รายงาน</p>
+                <p className="text-xs text-muted-foreground">กราฟ & สถิติ</p>
+              </div>
+            </Link>
+            <Link to="/business" className="flex items-center gap-3 bg-white rounded-2xl shadow-sm p-4">
+              <span className="text-2xl">⏳</span>
+              <div>
+                <p className="text-sm font-semibold">รอชำระ</p>
+                <p className="text-xs text-muted-foreground">{pendingCount > 0 ? `${pendingCount} รายการ` : 'ไม่มี'}</p>
+              </div>
+            </Link>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Sheets ───────────────────────────────────────────── */}
+      <ExpenseSheet
+        open={hSheetOpen}
+        onOpenChange={v => { setHSheetOpen(v); if (!v) setEditH(null) }}
+        categories={categories}
+        editExpense={editH}
+        onSaved={onHSaved}
+        onOptimisticAdd={onHAdd}
+        onOptimisticReplace={onHReplace}
+        onOptimisticRemove={onHRemove}
+      />
+      <BusinessExpenseSheet
+        open={bSheetOpen}
+        onOpenChange={v => { setBSheetOpen(v); if (!v) setEditB(null) }}
+        suppliers={suppliers}
+        editExpense={editB}
+        onSaved={onBSaved}
+        onOptimisticAdd={onBAdd}
+        onOptimisticReplace={onBReplace}
+        onOptimisticRemove={onBRemove}
+      />
+    </div>
+  )
+}
+
+/* ─── household item row ─────────────────────────────────────────────── */
+function HouseholdItem({ exp, onEdit, onDelete }) {
+  return (
+    <SwipeableItem onDelete={onDelete} onTap={onEdit}>
+      <div className={`flex items-center gap-3 p-3 bg-white min-h-[64px] ${exp._optimistic ? 'opacity-50' : ''}`}>
+        <div
+          className="h-11 w-11 rounded-xl flex items-center justify-center text-xl shrink-0"
+          style={{ backgroundColor: exp.categories?.color ?? '#e5e7eb' }}
+        >
+          {exp.categories?.icon ?? '🛒'}
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] bg-blue-100 text-blue-600 font-semibold px-1.5 py-0.5 rounded-full">ครัวเรือน</span>
+            <p className="text-sm font-medium truncate">{exp.categories?.name ?? 'ไม่ระบุ'}</p>
+          </div>
+          <p className="text-xs text-muted-foreground mt-0.5">
+            {PM_LABEL[exp.payment_method] ?? exp.payment_method}
+            {exp.note ? ` · ${exp.note}` : ''}
+          </p>
+        </div>
+        <span className="text-sm font-semibold shrink-0">{formatCurrency(exp.amount)}</span>
+      </div>
+    </SwipeableItem>
+  )
+}
+
+/* ─── business item row ──────────────────────────────────────────────── */
+function BusinessItem({ exp, onEdit, onDelete }) {
+  const isPending = exp.payment_status === 'pending'
+  return (
+    <SwipeableItem onDelete={onDelete} onTap={onEdit}>
+      <div className={`flex items-center gap-3 p-3 bg-white min-h-[64px] ${exp._optimistic ? 'opacity-50' : ''}`}>
+        <div className="h-11 w-11 rounded-xl bg-gray-100 flex items-center justify-center text-xl shrink-0">
+          {CHANNEL_META[exp.channel]?.icon ?? '📦'}
+        </div>
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className="text-[10px] bg-violet-100 text-violet-600 font-semibold px-1.5 py-0.5 rounded-full">ธุรกิจ</span>
+            <p className="text-sm font-medium truncate">{exp.item_name}</p>
+          </div>
+          <p className="text-xs text-muted-foreground mt-0.5 truncate">
+            {exp.suppliers?.name ?? CHANNEL_META[exp.channel]?.short}
+            {exp.quantity > 1 ? ` · ${exp.quantity} × ${formatCurrency(exp.unit_price)}` : ''}
+          </p>
+        </div>
+        <div className="text-right shrink-0">
+          <p className="text-sm font-semibold">{formatCurrency(exp.total_amount)}</p>
+          <span className={`text-[10px] font-semibold ${isPending ? 'text-amber-600' : 'text-green-600'}`}>
+            {isPending ? '⏳ รอชำระ' : '✅ จ่ายแล้ว'}
+          </span>
+        </div>
+      </div>
+    </SwipeableItem>
+  )
+}
