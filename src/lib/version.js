@@ -1,0 +1,37 @@
+/**
+ * App version — bump this every time a meaningful change is released.
+ *
+ * Versioning convention:
+ *   MAJOR.MINOR.PATCH
+ *   MAJOR — big redesign / breaking change
+ *   MINOR — new feature added
+ *   PATCH — bug fix / small tweak
+ */
+export const APP_VERSION  = '1.1.0'
+export const VERSION_DATE = '2026-04-11'
+
+/** Changelog shown in Settings page */
+export const CHANGELOG = [
+  {
+    version: '1.1.0',
+    date: '2026-04-11',
+    notes: [
+      'เพิ่ม Insight Cards อัตโนมัติในหน้า Reports ทุก tab',
+      'เพิ่ม Pie chart แยกช่องทางในแท็บธุรกิจ',
+      'เพิ่ม Trend เดือนนี้ vs เดือนก่อนในแท็บธุรกิจ',
+      'เพิ่มปุ่มคัดลอกเลขบัญชีธนาคารใน Suppliers',
+      'แก้ไขปุ่มแก้ไข Supplier ให้ชัดเจนขึ้น',
+    ],
+  },
+  {
+    version: '1.0.0',
+    date: '2026-04-01',
+    notes: [
+      'เปิดตัว app ครั้งแรก',
+      'บันทึกค่าใช้จ่ายครัวเรือนและธุรกิจ',
+      'ระบบ Login ด้วย Email/Password',
+      'Dashboard, Reports, Suppliers, วัตถุดิบ',
+      'ส่งออก Excel (บนคอมพิวเตอร์)',
+    ],
+  },
+]

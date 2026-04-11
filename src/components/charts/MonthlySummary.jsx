@@ -6,6 +6,7 @@ import {
 import {
   currentYM, monthAgoYM, buildMonthlyTotals, buildCategoryData, shortBaht,
 } from './chartUtils'
+import { SummaryInsights } from './InsightCards'
 
 function Card({ title, children }) {
   return (
@@ -164,6 +165,7 @@ function SummaryStats({ householdExpenses, businessExpenses }) {
 export function MonthlySummary({ householdExpenses, businessExpenses }) {
   return (
     <div className="space-y-4">
+      <SummaryInsights householdExpenses={householdExpenses} businessExpenses={businessExpenses} />
       <SummaryStats householdExpenses={householdExpenses} businessExpenses={businessExpenses} />
       <MonthlyComparison householdExpenses={householdExpenses} businessExpenses={businessExpenses} />
       <TopCategories householdExpenses={householdExpenses} />

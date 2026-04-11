@@ -9,6 +9,7 @@ import {
   currentYM, monthAgoYM, ymToLabel, todayDay,
   buildDailyData, buildCategoryData, buildCumulativeData, shortBaht,
 } from './chartUtils'
+import { HouseholdInsights } from './InsightCards'
 
 /* ─── period selector ────────────────────────────────────────────────── */
 const PERIODS = [
@@ -263,6 +264,9 @@ export function HouseholdCharts({ householdExpenses, dailyBudget }) {
   return (
     <div className="space-y-4">
       <PeriodTabs value={period} onChange={setPeriod} />
+
+      {/* Insights always show based on current month data */}
+      <HouseholdInsights householdExpenses={householdExpenses} dailyBudget={dailyBudget} />
 
       {period !== '3m' ? (
         <>

@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react'
 import {
   ResponsiveContainer,
   BarChart, Bar,
+  PieChart, Pie, Cell as PieCell,
   XAxis, YAxis, Tooltip, CartesianGrid, Cell,
 } from 'recharts'
 import {
@@ -9,6 +10,7 @@ import {
   buildChannelData, buildPaymentData, buildSupplierData, shortBaht,
 } from './chartUtils'
 import { CHANNEL_META } from '@/components/business/ChannelPicker'
+import { BusinessInsights } from './InsightCards'
 
 /* ─── period selector ────────────────────────────────────────────────── */
 const PERIODS = [
@@ -187,6 +189,103 @@ function SupplierTable({ expenses }) {
   )
 }
 
+/* ─── channel pie chart ──────────────────────────────────────────────── */
+const RADIAN = Math.PI / 180
+const CHANNEL_PIE_COLORS = {
+  farmer:   '#10b981',
+  platform: '#818cf8',
+  shopee:   '#f97316',
+  lazada:   '#6366f1',
+  tiktok:   '#ec4899',
+  supplier: '#8b5cf6',
+  other:    '#9ca3af',
+}
+
+function CustomPieLabel({ cx, cy, midAngle, innerRadius, outerRadius, pct }) {
+  if (pct < 6) return null
+  const r = innerRadius + (outerRadius - innerRadius) * 0.55
+  const x = cx + r * Math.cos(-midAngle * RADIAN)
+  const y = cy + r * Math.sin(-midAngle * RADIAN)
+  return (
+    <text x={x} y={y} fill="white" textAnchor="middle" dominantBaseline="central" fontSize={10} fontWeight={600}>
+      {`${pct}%`}
+    </text>
+  )
+}
+
+function ChannelPieChart({ expenses }) {
+  const data = useMemo(() => {
+    const raw   = buildChannelData(expenses)
+    const total = raw.reduce((s, d) => s + d.total, 0)
+    return raw
+      .sort((a, b) => b.total - a.total)
+      .map(d => ({
+        ...d,
+        label: CHANNEL_META[d.channel]?.label ?? d.channel,
+        icon:  CHANNEL_META[d.channel]?.icon  ?? '🏭',
+        pct:   total > 0 ? Math.round((d.total / total) * 100) : 0,
+        total,
+      }))
+  }, [expenses])
+
+  const grandTotal = data.reduce((s, d) => s + d.total, 0)
+
+  if (!data.length) return (
+    <Card title="สัดส่วนตามช่องทาง">
+      <p className="text-center text-sm text-muted-foreground py-8">ไม่มีข้อมูล</p>
+    </Card>
+  )
+
+  return (
+    <Card title="สัดส่วนตามช่องทาง">
+      <div className="flex gap-3 items-center">
+        {/* Donut */}
+        <div className="shrink-0">
+          <ResponsiveContainer width={140} height={140}>
+            <PieChart>
+              <Pie
+                data={data}
+                cx="50%"
+                cy="50%"
+                innerRadius={40}
+                outerRadius={64}
+                dataKey="total"
+                labelLine={false}
+                label={(props) => <CustomPieLabel {...props} pct={props.payload.pct} />}
+              >
+                {data.map((d, i) => (
+                  <PieCell key={i} fill={CHANNEL_PIE_COLORS[d.channel] ?? '#818cf8'} />
+                ))}
+              </Pie>
+            </PieChart>
+          </ResponsiveContainer>
+        </div>
+
+        {/* Legend */}
+        <div className="flex-1 space-y-2 py-1">
+          {data.map((d, i) => (
+            <div key={i} className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 min-w-0">
+                <span
+                  className="inline-block h-2.5 w-2.5 rounded-full shrink-0"
+                  style={{ background: CHANNEL_PIE_COLORS[d.channel] ?? '#818cf8' }}
+                />
+                <span className="text-xs truncate">{d.icon} {d.label}</span>
+              </div>
+              <span className="text-xs font-semibold shrink-0">{shortBaht(d.total)}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="flex justify-between items-center pt-1 border-t text-sm">
+        <span className="text-muted-foreground">รวม</span>
+        <span className="font-bold">฿{grandTotal.toLocaleString()}</span>
+      </div>
+    </Card>
+  )
+}
+
 /* ─── main export ────────────────────────────────────────────────────── */
 export function BusinessCharts({ householdExpenses, businessExpenses }) {
   const [period, setPeriod] = useState('curr')
@@ -208,6 +307,8 @@ export function BusinessCharts({ householdExpenses, businessExpenses }) {
   return (
     <div className="space-y-4">
       <PeriodTabs value={period} onChange={setPeriod} />
+      <BusinessInsights businessExpenses={filteredBusiness} />
+      <ChannelPieChart expenses={filteredBusiness} />
       <ChannelBarChart expenses={filteredBusiness} />
       <SupplierTable expenses={filteredBusiness} />
       <PaymentBreakdown householdExpenses={filteredHousehold} businessExpenses={filteredBusiness} />

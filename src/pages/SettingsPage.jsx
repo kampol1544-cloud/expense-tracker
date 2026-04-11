@@ -8,9 +8,10 @@ import { ExportPanel } from '@/components/settings/ExportPanel'
 import { DataManagement } from '@/components/settings/DataManagement'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { APP_VERSION, VERSION_DATE, CHANGELOG } from '@/lib/version'
 import {
   Loader2, Save, Tag, Users, Package, Download, Trash2,
-  ChevronRight, LogOut, CircleUser,
+  ChevronRight, LogOut, CircleUser, Info,
 } from 'lucide-react'
 
 /* ─── section wrapper ────────────────────────────────────────────────── */
@@ -250,6 +251,42 @@ export function SettingsPage() {
           >
             <DataManagement />
           </CollapseRow>
+        </Section>
+
+        {/* ── Version & Changelog ──────────────────────────────── */}
+        <Section title="เวอร์ชั่น">
+          <div className="bg-white rounded-2xl shadow-sm divide-y">
+            {/* Current version */}
+            <div className="flex items-center gap-3 p-4">
+              <div className="h-9 w-9 rounded-xl bg-indigo-100 text-indigo-600 flex items-center justify-center shrink-0">
+                <Info className="h-4 w-4" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold">Expense Tracker v{APP_VERSION}</p>
+                <p className="text-xs text-muted-foreground">อัปเดตล่าสุด {VERSION_DATE}</p>
+              </div>
+            </div>
+
+            {/* Changelog */}
+            {CHANGELOG.map((log, i) => (
+              <div key={i} className="px-4 py-3 space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-bold text-indigo-600 bg-indigo-50 px-2 py-0.5 rounded-full">
+                    v{log.version}
+                  </span>
+                  <span className="text-xs text-muted-foreground">{log.date}</span>
+                </div>
+                <ul className="space-y-1">
+                  {log.notes.map((note, j) => (
+                    <li key={j} className="flex items-start gap-1.5 text-xs text-muted-foreground">
+                      <span className="mt-0.5 text-indigo-400">•</span>
+                      {note}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            ))}
+          </div>
         </Section>
 
       </div>
