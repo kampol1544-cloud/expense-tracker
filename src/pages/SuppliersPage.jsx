@@ -9,7 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { SwipeableItem } from '@/components/household/SwipeableItem'
 import { ChannelPicker, ChannelBadge, CHANNEL_META } from '@/components/business/ChannelPicker'
-import { Plus, Phone, CreditCard, Loader2, Check, Trash2 } from 'lucide-react'
+import { Plus, Phone, CreditCard, Loader2, Check, Trash2, Pencil, Copy, CheckCheck } from 'lucide-react'
 
 const EMPTY_FORM = { name: '', channel: 'supplier', phone: '', bank_account: '' }
 
@@ -44,12 +44,32 @@ function ConfirmDeleteDialog({ supplier, open, onConfirm, onCancel }) {
 /* ─── supplier card ──────────────────────────────────────────────────── */
 function SupplierCard({ supplier, onEdit, onDelete }) {
   const { icon } = CHANNEL_META[supplier.channel] ?? { icon: '🏭' }
+  const [copied, setCopied] = useState(false)
+
+  async function handleCopy(e) {
+    e.stopPropagation()
+    try {
+      await navigator.clipboard.writeText(supplier.bank_account)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      // fallback สำหรับ iOS Safari เก่า
+      const el = document.createElement('textarea')
+      el.value = supplier.bank_account
+      document.body.appendChild(el)
+      el.select()
+      document.execCommand('copy')
+      document.body.removeChild(el)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    }
+  }
 
   return (
-    <SwipeableItem onDelete={onDelete} onTap={onEdit}>
-      <div className="flex items-center gap-3 p-3 bg-white min-h-[64px]">
+    <SwipeableItem onDelete={onDelete}>
+      <div className="flex items-start gap-3 p-3 bg-white min-h-[64px]">
         {/* Icon */}
-        <div className="h-12 w-12 rounded-xl bg-gray-100 flex items-center justify-center text-2xl shrink-0">
+        <div className="h-12 w-12 rounded-xl bg-gray-100 flex items-center justify-center text-2xl shrink-0 mt-0.5">
           {icon}
         </div>
 
@@ -59,19 +79,43 @@ function SupplierCard({ supplier, onEdit, onDelete }) {
             <p className="font-semibold text-sm">{supplier.name}</p>
             <ChannelBadge channel={supplier.channel} />
           </div>
-          <div className="flex items-center gap-3 mt-0.5 flex-wrap">
-            {supplier.phone && (
-              <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                <Phone className="h-3 w-3" />{supplier.phone}
+          {supplier.phone && (
+            <span className="flex items-center gap-1 text-xs text-muted-foreground mt-0.5">
+              <Phone className="h-3 w-3" />{supplier.phone}
+            </span>
+          )}
+
+          {/* Bank account + copy button */}
+          {supplier.bank_account && (
+            <div className="flex items-center gap-2 mt-2">
+              <span className="flex items-center gap-1 text-sm font-mono text-gray-700 bg-gray-100 px-2 py-1 rounded-lg">
+                <CreditCard className="h-3.5 w-3.5 text-gray-500" />
+                {supplier.bank_account}
               </span>
-            )}
-            {supplier.bank_account && (
-              <span className="flex items-center gap-1 text-xs text-muted-foreground">
-                <CreditCard className="h-3 w-3" />{supplier.bank_account}
-              </span>
-            )}
-          </div>
+              <button
+                onClick={handleCopy}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium transition-all ${
+                  copied
+                    ? 'bg-green-100 text-green-700'
+                    : 'bg-violet-100 text-violet-700 active:bg-violet-200'
+                }`}
+              >
+                {copied
+                  ? <><CheckCheck className="h-4 w-4" /> คัดลอกแล้ว</>
+                  : <><Copy className="h-4 w-4" /> คัดลอก</>
+                }
+              </button>
+            </div>
+          )}
         </div>
+
+        {/* Edit button */}
+        <button
+          onClick={e => { e.stopPropagation(); onEdit() }}
+          className="h-10 w-10 rounded-xl bg-gray-100 flex items-center justify-center text-gray-500 active:bg-gray-200 shrink-0 mt-0.5"
+        >
+          <Pencil className="h-4 w-4" />
+        </button>
       </div>
     </SwipeableItem>
   )
@@ -151,7 +195,7 @@ export function SuppliersPage() {
     if (!byChannel[s.channel]) byChannel[s.channel] = []
     byChannel[s.channel].push(s)
   })
-  const channelOrder = ['farmer', 'shopee', 'lazada', 'tiktok', 'supplier', 'other']
+  const channelOrder = ['farmer', 'platform', 'shopee', 'lazada', 'tiktok', 'supplier', 'other']
   const groupedEntries = channelOrder
     .filter(ch => byChannel[ch]?.length > 0)
     .map(ch => [ch, byChannel[ch]])
