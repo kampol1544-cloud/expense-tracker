@@ -79,32 +79,77 @@ export function DashboardPage() {
   /* ── optimistic H ──────────────────────────────────────────── */
   const [optimisticH, setOptimisticH] = useState([])
 
-  function onHAdd(item)            { setOptimisticH(p => [item, ...p]); setTodayHousehold(p => p + Number(item.amount)) }
-  function onHReplace(tid, real)   { setOptimisticH(p => p.map(i => i.id === tid ? real : i)) }
-  function onHRemove(tid)          { setOptimisticH(p => { const rem = p.find(i => i.id === tid); if (rem) setTodayHousehold(v => v - Number(rem.amount)); return p.filter(i => i.id !== tid) }) }
-  function onHSaved(updated)       { setRecentH(p => p.map(e => e.id === updated.id ? updated : e)); setOptimisticH(p => p.map(e => e.id === updated.id ? updated : e)) }
+  function onHAdd(item) {
+    setOptimisticH(p => [item, ...p])
+    // เพิ่มยอดวันนี้เฉพาะเมื่อวันที่ของรายการ = วันนี้
+    if (item.expense_date === today) setTodayHousehold(p => p + Number(item.amount))
+  }
+  function onHReplace(tid, real) {
+    setOptimisticH(p => p.map(i => i.id === tid ? real : i))
+  }
+  function onHRemove(tid) {
+    setOptimisticH(p => {
+      const rem = p.find(i => i.id === tid)
+      if (rem && rem.expense_date === today) setTodayHousehold(v => v - Number(rem.amount))
+      return p.filter(i => i.id !== tid)
+    })
+  }
+  function onHSaved(updated) {
+    // คำนวณผลต่างยอดวันนี้: หักของเก่า (ถ้าเป็นวันนี้) + บวกของใหม่ (ถ้าเป็นวันนี้)
+    const oldItem = [...optimisticH, ...recentH].find(e => e.id === updated.id)
+    setTodayHousehold(v => {
+      let next = v
+      if (oldItem?.expense_date === today) next -= Number(oldItem.amount)
+      if (updated.expense_date === today)  next += Number(updated.amount)
+      return next
+    })
+    setRecentH(p => p.map(e => e.id === updated.id ? updated : e))
+    setOptimisticH(p => p.map(e => e.id === updated.id ? updated : e))
+  }
 
   /* ── optimistic B ──────────────────────────────────────────── */
   const [optimisticB, setOptimisticB] = useState([])
 
-  function onBAdd(item)            { setOptimisticB(p => [item, ...p]); setTodayBusiness(p => p + Number(item.total_amount)) }
-  function onBReplace(tid, real)   { setOptimisticB(p => p.map(i => i.id === tid ? real : i)) }
-  function onBRemove(tid)          { setOptimisticB(p => { const rem = p.find(i => i.id === tid); if (rem) setTodayBusiness(v => v - Number(rem.total_amount)); return p.filter(i => i.id !== tid) }) }
-  function onBSaved(updated)       { setRecentB(p => p.map(e => e.id === updated.id ? updated : e)); setOptimisticB(p => p.map(e => e.id === updated.id ? updated : e)) }
+  function onBAdd(item) {
+    setOptimisticB(p => [item, ...p])
+    if (item.expense_date === today) setTodayBusiness(p => p + Number(item.total_amount))
+  }
+  function onBReplace(tid, real) {
+    setOptimisticB(p => p.map(i => i.id === tid ? real : i))
+  }
+  function onBRemove(tid) {
+    setOptimisticB(p => {
+      const rem = p.find(i => i.id === tid)
+      if (rem && rem.expense_date === today) setTodayBusiness(v => v - Number(rem.total_amount))
+      return p.filter(i => i.id !== tid)
+    })
+  }
+  function onBSaved(updated) {
+    const oldItem = [...optimisticB, ...recentB].find(e => e.id === updated.id)
+    setTodayBusiness(v => {
+      let next = v
+      if (oldItem?.expense_date === today) next -= Number(oldItem.total_amount)
+      if (updated.expense_date === today)  next += Number(updated.total_amount)
+      return next
+    })
+    setRecentB(p => p.map(e => e.id === updated.id ? updated : e))
+    setOptimisticB(p => p.map(e => e.id === updated.id ? updated : e))
+  }
 
   /* ── delete ────────────────────────────────────────────────── */
   async function deleteH(id) {
     const item = [...optimisticH, ...recentH].find(e => e.id === id)
     setRecentH(p => p.filter(e => e.id !== id))
     setOptimisticH(p => p.filter(e => e.id !== id))
-    if (item) setTodayHousehold(p => p - Number(item.amount))
+    // ลดยอดวันนี้เฉพาะเมื่อรายการนั้น expense_date = วันนี้
+    if (item?.expense_date === today) setTodayHousehold(p => p - Number(item.amount))
     await supabase.from('household_expenses').delete().eq('id', id)
   }
   async function deleteB(id) {
     const item = [...optimisticB, ...recentB].find(e => e.id === id)
     setRecentB(p => p.filter(e => e.id !== id))
     setOptimisticB(p => p.filter(e => e.id !== id))
-    if (item) setTodayBusiness(p => p - Number(item.total_amount))
+    if (item?.expense_date === today) setTodayBusiness(p => p - Number(item.total_amount))
     await supabase.from('business_expenses').delete().eq('id', id)
   }
 
