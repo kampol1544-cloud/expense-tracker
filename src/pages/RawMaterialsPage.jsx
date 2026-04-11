@@ -6,7 +6,7 @@ import { SwipeableItem } from '@/components/household/SwipeableItem'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Plus, Package, Loader2, Check, Trash2, Pencil } from 'lucide-react'
+import { Plus, Package, Loader2, Check, Trash2 } from 'lucide-react'
 
 const UNIT_OPTIONS = ['กก.', 'กรัม', 'ลิตร', 'มล.', 'อัน', 'ชิ้น', 'แพ็ค', 'ถุง', 'กล่อง', 'เมตร', 'อื่นๆ']
 
@@ -53,7 +53,7 @@ function MaterialCard({ material, onEdit, onDelete }) {
   const typeMeta = TYPE_OPTIONS.find(t => t.value === (material.type || 'raw')) ?? TYPE_OPTIONS[0]
 
   return (
-    <SwipeableItem onDelete={onDelete}>
+    <SwipeableItem onDelete={onDelete} onTap={onEdit}>
       <div className="flex items-center gap-3 p-3 bg-white min-h-[64px]">
         <div className={`h-12 w-12 rounded-xl flex items-center justify-center text-2xl shrink-0 ${typeMeta.color}`}>
           {typeMeta.icon}
@@ -71,16 +71,10 @@ function MaterialCard({ material, onEdit, onDelete }) {
           </p>
         </div>
         {material.default_price > 0 && (
-          <span className="text-sm font-bold text-primary shrink-0 mr-1">
+          <span className="text-sm font-bold text-primary shrink-0">
             {formatCurrency(material.default_price)}
           </span>
         )}
-        <button
-          onClick={e => { e.stopPropagation(); onEdit() }}
-          className="h-9 w-9 rounded-xl bg-gray-100 flex items-center justify-center text-gray-500 active:bg-gray-200 shrink-0"
-        >
-          <Pencil className="h-4 w-4" />
-        </button>
       </div>
     </SwipeableItem>
   )
