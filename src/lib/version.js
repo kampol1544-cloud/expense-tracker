@@ -7,11 +7,22 @@
  *   MINOR — new feature added
  *   PATCH — bug fix / small tweak
  */
-export const APP_VERSION  = '1.1.0'
+export const APP_VERSION  = '1.2.0'
 export const VERSION_DATE = '2026-04-11'
 
 /** Changelog shown in Settings page */
 export const CHANGELOG = [
+  {
+    version: '1.2.0',
+    date: '2026-04-11',
+    notes: [
+      'แยกประเภทวัตถุดิบ: 🌿 วัตถุดิบ / 📦 บรรจุภัณฑ์',
+      'เตือนอัตโนมัติเมื่อพบรายการที่คล้ายกัน (ป้องกัน duplicate)',
+      'เลือกประเภทได้ทันทีตอนเพิ่มรายการใหม่จาก form',
+      'Normalize ชื่อรายการ (ตัด space เกิน) ก่อนบันทึก',
+      'แก้ bug ยอดวันนี้ไม่อัปเดตเมื่อเปลี่ยนวันที่ย้อนหลัง',
+    ],
+  },
   {
     version: '1.1.0',
     date: '2026-04-11',

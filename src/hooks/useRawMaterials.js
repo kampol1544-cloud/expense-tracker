@@ -21,13 +21,19 @@ export function useRawMaterials() {
 
   useEffect(() => { refetch() }, [refetch])
 
+  /** Normalize name: trim + collapse multiple spaces */
+  function normalizeName(name) {
+    return name.trim().replace(/\s+/g, ' ')
+  }
+
   /** Upsert a material. Pass id=null to insert. */
-  async function saveMaterial(id, { name, default_price, unit }) {
+  async function saveMaterial(id, { name, default_price, unit, type = 'raw' }) {
     const payload = {
       user_id:       user.id,
-      name:          name.trim(),
+      name:          normalizeName(name),
       default_price: Number(default_price) || 0,
       unit:          unit?.trim() || null,
+      type,
       updated_at:    new Date().toISOString(),
     }
     if (id) {
@@ -49,17 +55,23 @@ export function useRawMaterials() {
 
   /**
    * Auto-save: find existing by name (case-insensitive) or create new.
-   * Used when user types a new material name in the input.
-   * Returns the material object.
+   * @param {string} name
+   * @param {number} defaultPrice
+   * @param {'raw'|'packaging'} type
    */
-  async function autoSave(name, defaultPrice = 0) {
-    const existing = materials.find(m => m.name.toLowerCase() === name.trim().toLowerCase())
+  async function autoSave(name, defaultPrice = 0, type = 'raw') {
+    const normalized = normalizeName(name)
+    const existing = materials.find(
+      m => m.name.toLowerCase() === normalized.toLowerCase()
+    )
     if (existing) return existing
+
     const res = await supabase
       .from('raw_materials')
-      .insert({ user_id: user.id, name: name.trim(), default_price: Number(defaultPrice) || 0 })
+      .insert({ user_id: user.id, name: normalized, default_price: Number(defaultPrice) || 0, type })
       .select()
       .single()
+
     if (!res.error && res.data) {
       setMaterials(prev => [...prev, res.data].sort((a, b) => a.name.localeCompare(b.name, 'th')))
       return res.data
