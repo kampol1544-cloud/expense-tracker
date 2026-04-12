@@ -203,10 +203,41 @@ export function DashboardPage() {
 
   const monthRemaining  = monthlyBudget !== null ? monthlyBudget - monthHousehold : null
   const monthPct        = monthlyBudget ? Math.min((monthHousehold / monthlyBudget) * 100, 100) : 0
-  const monthOver       = monthRemaining !== null && monthRemaining < 0
 
   const foodRemaining   = foodBudget !== null ? foodBudget - todayFoodSpent : null
-  const foodOver        = foodRemaining !== null && foodRemaining < 0
+
+  // 3-tier: 'green' (>20% left) | 'amber' (0–20% left) | 'red' (over budget)
+  function budgetTier(remaining, budget) {
+    if (remaining === null || budget === null || budget === 0) return 'green'
+    const leftPct = remaining / budget
+    if (leftPct > 0.2) return 'green'
+    if (leftPct > 0)   return 'amber'
+    return 'red'
+  }
+
+  const monthTier = budgetTier(monthRemaining, monthlyBudget)
+  const foodTier  = budgetTier(foodRemaining,  foodBudget)
+
+  const TIER = {
+    green: {
+      card:  'bg-white',
+      icon:  'bg-emerald-100',
+      text:  'text-emerald-600',
+      label: { month: 'งบครัวเรือนเดือนนี้ที่เหลือ', food: 'งบอาหารที่เหลือวันนี้' },
+    },
+    amber: {
+      card:  'bg-amber-50 border border-amber-200',
+      icon:  'bg-amber-100',
+      text:  'text-amber-600',
+      label: { month: 'งบครัวเรือนเหลือน้อย', food: 'งบอาหารเหลือน้อย' },
+    },
+    red: {
+      card:  'bg-red-50 border border-red-200',
+      icon:  'bg-red-100',
+      text:  'text-red-600',
+      label: { month: 'ใช้เกินงบครัวเรือนเดือนนี้', food: 'ใช้เกินงบอาหาร' },
+    },
+  }
 
   return (
     <div className="pb-28 min-h-dvh bg-gray-50">
@@ -243,7 +274,9 @@ export function DashboardPage() {
             </div>
             <div className="h-2 bg-white/20 rounded-full overflow-hidden">
               <div
-                className={`h-full rounded-full transition-all ${monthPct >= 100 ? 'bg-red-400' : 'bg-white'}`}
+                className={`h-full rounded-full transition-all ${
+                  monthPct >= 100 ? 'bg-red-400' : monthPct >= 80 ? 'bg-amber-300' : 'bg-white'
+                }`}
                 style={{ width: `${monthPct}%` }}
               />
             </div>
@@ -267,17 +300,17 @@ export function DashboardPage() {
             </div>
           </Link>
         ) : (
-          <div className={`flex items-center gap-4 rounded-2xl p-4 shadow-sm ${monthOver ? 'bg-red-50 border border-red-200' : 'bg-white'}`}>
-            <div className={`h-12 w-12 rounded-xl flex items-center justify-center shrink-0 ${monthOver ? 'bg-red-100' : 'bg-emerald-100'}`}>
-              {monthOver
-                ? <TrendingDown className="h-6 w-6 text-red-600" />
-                : <Wallet className="h-6 w-6 text-emerald-600" />
+          <div className={`flex items-center gap-4 rounded-2xl p-4 shadow-sm ${TIER[monthTier].card}`}>
+            <div className={`h-12 w-12 rounded-xl flex items-center justify-center shrink-0 ${TIER[monthTier].icon}`}>
+              {monthTier === 'red'
+                ? <TrendingDown className={`h-6 w-6 ${TIER.red.text}`} />
+                : <Wallet className={`h-6 w-6 ${TIER[monthTier].text}`} />
               }
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs text-muted-foreground">{monthOver ? 'ใช้เกินงบครัวเรือนเดือนนี้' : 'งบครัวเรือนเดือนนี้ที่เหลือ'}</p>
-              <p className={`text-2xl font-bold ${monthOver ? 'text-red-600' : 'text-emerald-600'}`}>
-                {monthOver ? '−' : ''}{formatCurrency(Math.abs(monthRemaining))}
+              <p className="text-xs text-muted-foreground">{TIER[monthTier].label.month}</p>
+              <p className={`text-2xl font-bold ${TIER[monthTier].text}`}>
+                {monthTier === 'red' ? '−' : ''}{formatCurrency(Math.abs(monthRemaining))}
               </p>
             </div>
             <div className="text-right text-xs text-muted-foreground shrink-0">
@@ -289,17 +322,17 @@ export function DashboardPage() {
 
         {/* ── Food budget widget ───────────────────────────────── */}
         {foodBudget !== null && (
-          <div className={`flex items-center gap-4 rounded-2xl p-4 shadow-sm ${foodOver ? 'bg-red-50 border border-red-200' : 'bg-white'}`}>
-            <div className={`h-12 w-12 rounded-xl flex items-center justify-center shrink-0 ${foodOver ? 'bg-red-100' : 'bg-orange-100'}`}>
-              {foodOver
-                ? <TrendingDown className="h-6 w-6 text-red-600" />
+          <div className={`flex items-center gap-4 rounded-2xl p-4 shadow-sm ${TIER[foodTier].card}`}>
+            <div className={`h-12 w-12 rounded-xl flex items-center justify-center shrink-0 ${TIER[foodTier].icon}`}>
+              {foodTier === 'red'
+                ? <TrendingDown className={`h-6 w-6 ${TIER.red.text}`} />
                 : <span className="text-2xl">🍚</span>
               }
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs text-muted-foreground">{foodOver ? 'ใช้เกินงบอาหาร' : 'งบอาหารที่เหลือวันนี้'}</p>
-              <p className={`text-2xl font-bold ${foodOver ? 'text-red-600' : 'text-orange-600'}`}>
-                {foodOver ? '−' : ''}{formatCurrency(Math.abs(foodRemaining))}
+              <p className="text-xs text-muted-foreground">{TIER[foodTier].label.food}</p>
+              <p className={`text-2xl font-bold ${TIER[foodTier].text}`}>
+                {foodTier === 'red' ? '−' : ''}{formatCurrency(Math.abs(foodRemaining))}
               </p>
             </div>
             <div className="text-right text-xs text-muted-foreground shrink-0">
