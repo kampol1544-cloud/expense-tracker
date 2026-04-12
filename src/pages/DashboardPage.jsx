@@ -4,7 +4,7 @@ import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
 import { useCategories } from '@/hooks/useCategories'
 import { useSuppliers } from '@/hooks/useSuppliers'
-import { formatCurrency, todayISO } from '@/lib/utils'
+import { formatCurrency, todayISO, startOfMonthISO } from '@/lib/utils'
 import { ExpenseSheet } from '@/components/household/ExpenseSheet'
 import { BusinessExpenseSheet } from '@/components/business/BusinessExpenseSheet'
 import { SwipeableItem } from '@/components/household/SwipeableItem'
@@ -29,15 +29,16 @@ export function DashboardPage() {
   const { suppliers } = useSuppliers()
   const today = todayISO()
 
-  const [loading,        setLoading]        = useState(true)
-  const [todayHousehold, setTodayHousehold] = useState(0)
-  const [todayFoodSpent, setTodayFoodSpent] = useState(0)
-  const [todayBusiness,  setTodayBusiness]  = useState(0)
-  const [budget,         setBudget]         = useState(null)
-  const [foodBudget,     setFoodBudget]     = useState(null)
-  const [pendingCount,   setPendingCount]   = useState(0)
-  const [recentH,        setRecentH]        = useState([])
-  const [recentB,        setRecentB]        = useState([])
+  const [loading,         setLoading]         = useState(true)
+  const [todayHousehold,  setTodayHousehold]  = useState(0)
+  const [monthHousehold,  setMonthHousehold]  = useState(0)
+  const [todayFoodSpent,  setTodayFoodSpent]  = useState(0)
+  const [todayBusiness,   setTodayBusiness]   = useState(0)
+  const [monthlyBudget,   setMonthlyBudget]   = useState(null)
+  const [foodBudget,      setFoodBudget]      = useState(null)
+  const [pendingCount,    setPendingCount]    = useState(0)
+  const [recentH,         setRecentH]         = useState([])
+  const [recentB,         setRecentB]         = useState([])
 
   /* sheet state */
   const [hSheetOpen,  setHSheetOpen]  = useState(false)
@@ -50,10 +51,11 @@ export function DashboardPage() {
   async function load() {
     setLoading(true)
     const uid = user.id
-    const [hTodayRes, bTodayRes, budgetRes, pendingRes, recentHRes, recentBRes] = await Promise.all([
+    const [hTodayRes, hMonthRes, bTodayRes, budgetRes, pendingRes, recentHRes, recentBRes] = await Promise.all([
       supabase.from('household_expenses').select('amount, categories(name)').eq('user_id', uid).eq('expense_date', today),
+      supabase.from('household_expenses').select('amount').eq('user_id', uid).gte('expense_date', startOfMonthISO()),
       supabase.from('business_expenses').select('total_amount').eq('user_id', uid).eq('expense_date', today),
-      supabase.from('budgets').select('daily_budget, food_budget').eq('user_id', uid).maybeSingle(),
+      supabase.from('budgets').select('monthly_budget, food_budget').eq('user_id', uid).maybeSingle(),
       supabase.from('business_expenses').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('payment_status', 'pending'),
       supabase
         .from('household_expenses')
@@ -72,8 +74,9 @@ export function DashboardPage() {
     const hToday = hTodayRes.data ?? []
     setTodayHousehold(hToday.reduce((s, r) => s + Number(r.amount), 0))
     setTodayFoodSpent(hToday.filter(r => r.categories?.name === 'อาหาร').reduce((s, r) => s + Number(r.amount), 0))
+    setMonthHousehold((hMonthRes.data ?? []).reduce((s, r) => s + Number(r.amount), 0))
     setTodayBusiness((bTodayRes.data ?? []).reduce((s, r) => s + Number(r.total_amount), 0))
-    setBudget(budgetRes.data?.daily_budget ?? null)
+    setMonthlyBudget(budgetRes.data?.monthly_budget ?? null)
     setFoodBudget(budgetRes.data?.food_budget ?? null)
     setPendingCount(pendingRes.count ?? 0)
     setRecentH(recentHRes.data ?? [])
@@ -86,8 +89,11 @@ export function DashboardPage() {
 
   function isFood(item) { return item?.categories?.name === 'อาหาร' }
 
+  const monthStart = startOfMonthISO()
+
   function onHAdd(item) {
     setOptimisticH(p => [item, ...p])
+    if (item.expense_date >= monthStart) setMonthHousehold(p => p + Number(item.amount))
     if (item.expense_date === today) {
       setTodayHousehold(p => p + Number(item.amount))
       if (isFood(item)) setTodayFoodSpent(p => p + Number(item.amount))
@@ -99,15 +105,24 @@ export function DashboardPage() {
   function onHRemove(tid) {
     setOptimisticH(p => {
       const rem = p.find(i => i.id === tid)
-      if (rem && rem.expense_date === today) {
-        setTodayHousehold(v => v - Number(rem.amount))
-        if (isFood(rem)) setTodayFoodSpent(v => v - Number(rem.amount))
+      if (rem) {
+        if (rem.expense_date >= monthStart) setMonthHousehold(v => v - Number(rem.amount))
+        if (rem.expense_date === today) {
+          setTodayHousehold(v => v - Number(rem.amount))
+          if (isFood(rem)) setTodayFoodSpent(v => v - Number(rem.amount))
+        }
       }
       return p.filter(i => i.id !== tid)
     })
   }
   function onHSaved(updated) {
     const oldItem = [...optimisticH, ...recentH].find(e => e.id === updated.id)
+    setMonthHousehold(v => {
+      let next = v
+      if (oldItem?.expense_date >= monthStart) next -= Number(oldItem.amount)
+      if (updated.expense_date >= monthStart)  next += Number(updated.amount)
+      return next
+    })
     setTodayHousehold(v => {
       let next = v
       if (oldItem?.expense_date === today) next -= Number(oldItem.amount)
@@ -158,9 +173,12 @@ export function DashboardPage() {
     const item = [...optimisticH, ...recentH].find(e => e.id === id)
     setRecentH(p => p.filter(e => e.id !== id))
     setOptimisticH(p => p.filter(e => e.id !== id))
-    if (item?.expense_date === today) {
-      setTodayHousehold(p => p - Number(item.amount))
-      if (isFood(item)) setTodayFoodSpent(p => p - Number(item.amount))
+    if (item) {
+      if (item.expense_date >= monthStart) setMonthHousehold(p => p - Number(item.amount))
+      if (item.expense_date === today) {
+        setTodayHousehold(p => p - Number(item.amount))
+        if (isFood(item)) setTodayFoodSpent(p => p - Number(item.amount))
+      }
     }
     await supabase.from('household_expenses').delete().eq('id', id)
   }
@@ -183,9 +201,9 @@ export function DashboardPage() {
       .slice(0, 8)
   }, [optimisticH, optimisticB, recentH, recentB])
 
-  const budgetRemaining = budget !== null ? budget - todayHousehold : null
-  const budgetPct       = budget ? Math.min((todayHousehold / budget) * 100, 100) : 0
-  const budgetOver      = budgetRemaining !== null && budgetRemaining < 0
+  const monthRemaining  = monthlyBudget !== null ? monthlyBudget - monthHousehold : null
+  const monthPct        = monthlyBudget ? Math.min((monthHousehold / monthlyBudget) * 100, 100) : 0
+  const monthOver       = monthRemaining !== null && monthRemaining < 0
 
   const foodRemaining   = foodBudget !== null ? foodBudget - todayFoodSpent : null
   const foodOver        = foodRemaining !== null && foodRemaining < 0
@@ -216,17 +234,17 @@ export function DashboardPage() {
           </div>
         </div>
 
-        {/* Budget progress */}
-        {budget !== null && (
+        {/* Monthly budget progress */}
+        {monthlyBudget !== null && (
           <div className="mt-3">
             <div className="flex justify-between text-xs opacity-75 mb-1">
-              <span>งบรายวัน {formatCurrency(budget)}</span>
-              <span>{Math.round(budgetPct)}%</span>
+              <span>งบเดือนนี้ {formatCurrency(monthHousehold)} / {formatCurrency(monthlyBudget)}</span>
+              <span>{Math.round(monthPct)}%</span>
             </div>
             <div className="h-2 bg-white/20 rounded-full overflow-hidden">
               <div
-                className={`h-full rounded-full transition-all ${budgetPct >= 100 ? 'bg-red-400' : 'bg-white'}`}
-                style={{ width: `${budgetPct}%` }}
+                className={`h-full rounded-full transition-all ${monthPct >= 100 ? 'bg-red-400' : 'bg-white'}`}
+                style={{ width: `${monthPct}%` }}
               />
             </div>
           </div>
@@ -235,8 +253,8 @@ export function DashboardPage() {
 
       <div className="px-4 py-4 space-y-4">
 
-        {/* ── Budget remaining widget ──────────────────────────── */}
-        {budget === null ? (
+        {/* ── Monthly budget remaining widget ──────────────────── */}
+        {monthlyBudget === null ? (
           <Link to="/settings">
             <div className="flex items-center gap-4 rounded-2xl p-4 shadow-sm bg-white border border-dashed border-gray-300">
               <div className="h-12 w-12 rounded-xl bg-gray-100 flex items-center justify-center shrink-0">
@@ -249,22 +267,22 @@ export function DashboardPage() {
             </div>
           </Link>
         ) : (
-          <div className={`flex items-center gap-4 rounded-2xl p-4 shadow-sm ${budgetOver ? 'bg-red-50 border border-red-200' : 'bg-white'}`}>
-            <div className={`h-12 w-12 rounded-xl flex items-center justify-center shrink-0 ${budgetOver ? 'bg-red-100' : 'bg-emerald-100'}`}>
-              {budgetOver
+          <div className={`flex items-center gap-4 rounded-2xl p-4 shadow-sm ${monthOver ? 'bg-red-50 border border-red-200' : 'bg-white'}`}>
+            <div className={`h-12 w-12 rounded-xl flex items-center justify-center shrink-0 ${monthOver ? 'bg-red-100' : 'bg-emerald-100'}`}>
+              {monthOver
                 ? <TrendingDown className="h-6 w-6 text-red-600" />
                 : <Wallet className="h-6 w-6 text-emerald-600" />
               }
             </div>
             <div className="flex-1 min-w-0">
-              <p className="text-xs text-muted-foreground">{budgetOver ? 'ใช้เกินงบรายวัน' : 'งบที่เหลือวันนี้'}</p>
-              <p className={`text-2xl font-bold ${budgetOver ? 'text-red-600' : 'text-emerald-600'}`}>
-                {budgetOver ? '−' : ''}{formatCurrency(Math.abs(budgetRemaining))}
+              <p className="text-xs text-muted-foreground">{monthOver ? 'ใช้เกินงบครัวเรือนเดือนนี้' : 'งบครัวเรือนเดือนนี้ที่เหลือ'}</p>
+              <p className={`text-2xl font-bold ${monthOver ? 'text-red-600' : 'text-emerald-600'}`}>
+                {monthOver ? '−' : ''}{formatCurrency(Math.abs(monthRemaining))}
               </p>
             </div>
             <div className="text-right text-xs text-muted-foreground shrink-0">
-              <p>ตั้งไว้ {formatCurrency(budget)}</p>
-              <p>ใช้ไป {formatCurrency(todayHousehold)}</p>
+              <p>ตั้งไว้ {formatCurrency(monthlyBudget)}</p>
+              <p>ใช้ไป {formatCurrency(monthHousehold)}</p>
             </div>
           </div>
         )}

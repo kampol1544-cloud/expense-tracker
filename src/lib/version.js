@@ -7,11 +7,21 @@
  *   MINOR — new feature added
  *   PATCH — bug fix / small tweak
  */
-export const APP_VERSION  = '1.3.0'
-export const VERSION_DATE = '2026-04-12'
+export const APP_VERSION  = '1.4.0'
+export const VERSION_DATE = '2026-04-13'
 
 /** Changelog shown in Settings page */
 export const CHANGELOG = [
+  {
+    version: '1.4.0',
+    date: '2026-04-13',
+    notes: [
+      'เปลี่ยนงบครัวเรือนเป็นรายเดือนแทนรายวัน (เหมาะกับค่าใช้จ่ายก้อนใหญ่ เช่น ค่าไฟ)',
+      'Dashboard: แถบแสดง % การใช้งบสะสมตั้งแต่ต้นเดือน',
+      'Dashboard: widget แสดง "งบครัวเรือนเดือนนี้ที่เหลือ" แทนรายวัน',
+      'งบอาหารยังเป็นรายวัน (ติดตามค่าอาหารแต่ละวัน)',
+    ],
+  },
   {
     version: '1.3.0',
     date: '2026-04-12',

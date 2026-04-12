@@ -44,24 +44,26 @@ function RowLink({ to, icon: Icon, iconBg, label, sub }) {
 
 /* ─── budget section ─────────────────────────────────────────────────── */
 function BudgetSection({ user, toast }) {
-  const [dailyBudget,   setDailyBudget]   = useState('')
+  const [monthlyBudget, setMonthlyBudget] = useState('')
   const [foodBudget,    setFoodBudget]    = useState('')
-  const [currentBudget, setCurrentBudget] = useState(null)
-  const [currentFood,   setCurrentFood]   = useState(null)
-  const [loading,       setLoading]       = useState(true)
-  const [saving,        setSaving]        = useState(false)
+  const [currentMonthly, setCurrentMonthly] = useState(null)
+  const [currentFood,    setCurrentFood]    = useState(null)
+  const [loading,        setLoading]        = useState(true)
+  const [saving,         setSaving]         = useState(false)
 
   useEffect(() => {
     if (!user) return
     supabase
       .from('budgets')
-      .select('daily_budget, food_budget')
+      .select('monthly_budget, food_budget')
       .eq('user_id', user.id)
       .maybeSingle()
       .then(({ data }) => {
         if (data) {
-          setCurrentBudget(data.daily_budget)
-          setDailyBudget(String(data.daily_budget))
+          if (data.monthly_budget !== null) {
+            setCurrentMonthly(data.monthly_budget)
+            setMonthlyBudget(String(data.monthly_budget))
+          }
           if (data.food_budget !== null) {
             setCurrentFood(data.food_budget)
             setFoodBudget(String(data.food_budget))
@@ -73,28 +75,28 @@ function BudgetSection({ user, toast }) {
 
   async function handleSave(e) {
     e.preventDefault()
-    const overall = Number(dailyBudget)
+    const monthly = Number(monthlyBudget)
     const food    = foodBudget !== '' ? Number(foodBudget) : null
-    if (!dailyBudget || overall <= 0) {
+    if (!monthlyBudget || monthly <= 0) {
       toast({ message: 'กรุณาระบุงบประมาณครัวเรือนที่ถูกต้อง', type: 'error' })
       return
     }
-    if (food !== null && food > overall) {
-      toast({ message: 'งบอาหารต้องไม่เกินงบครัวเรือนรายวัน', type: 'error' })
+    if (food !== null && food <= 0) {
+      toast({ message: 'งบอาหารต้องมากกว่า 0', type: 'error' })
       return
     }
     setSaving(true)
     const { error } = await supabase
       .from('budgets')
       .upsert(
-        { user_id: user.id, daily_budget: overall, food_budget: food, updated_at: new Date().toISOString() },
+        { user_id: user.id, monthly_budget: monthly, food_budget: food, updated_at: new Date().toISOString() },
         { onConflict: 'user_id' }
       )
     setSaving(false)
     if (error) {
       toast({ message: error.message, type: 'error' })
     } else {
-      setCurrentBudget(overall)
+      setCurrentMonthly(monthly)
       setCurrentFood(food)
       toast({ message: 'บันทึกงบประมาณแล้ว ✓', type: 'success' })
     }
@@ -106,12 +108,12 @@ function BudgetSection({ user, toast }) {
         <div className="h-10 rounded-lg bg-gray-100 animate-pulse" />
       ) : (
         <form onSubmit={handleSave} className="space-y-4">
-          {/* Overall household budget */}
+          {/* Monthly household budget */}
           <div className="space-y-1.5">
-            <label className="text-sm font-medium">🏠 งบประมาณครัวเรือน / วัน</label>
-            {currentBudget !== null && (
+            <label className="text-sm font-medium">🏠 งบประมาณครัวเรือน / เดือน</label>
+            {currentMonthly !== null && (
               <p className="text-xs text-muted-foreground">
-                ปัจจุบัน: <strong className="text-foreground">{formatCurrency(currentBudget)}</strong>
+                ปัจจุบัน: <strong className="text-foreground">{formatCurrency(currentMonthly)}</strong>
               </p>
             )}
             <div className="flex gap-2">
@@ -120,16 +122,16 @@ function BudgetSection({ user, toast }) {
                 inputMode="decimal"
                 min="0"
                 step="1"
-                placeholder="เช่น 500"
-                value={dailyBudget}
-                onChange={e => setDailyBudget(e.target.value)}
+                placeholder="เช่น 15000"
+                value={monthlyBudget}
+                onChange={e => setMonthlyBudget(e.target.value)}
                 className="h-11 flex-1"
               />
-              <span className="flex items-center text-sm text-muted-foreground shrink-0">฿/วัน</span>
+              <span className="flex items-center text-sm text-muted-foreground shrink-0">฿/เดือน</span>
             </div>
           </div>
 
-          {/* Food sub-budget */}
+          {/* Food sub-budget (daily) */}
           <div className="space-y-1.5">
             <label className="text-sm font-medium">🍚 งบอาหาร / วัน <span className="text-muted-foreground font-normal">(ไม่บังคับ)</span></label>
             {currentFood !== null && (
@@ -150,7 +152,7 @@ function BudgetSection({ user, toast }) {
               />
               <span className="flex items-center text-sm text-muted-foreground shrink-0">฿/วัน</span>
             </div>
-            <p className="text-xs text-muted-foreground">ต้องไม่เกินงบครัวเรือน · ล้างค่าเพื่อไม่แสดง widget</p>
+            <p className="text-xs text-muted-foreground">ล้างค่าเพื่อไม่แสดง widget บน Dashboard</p>
           </div>
 
           <Button type="submit" className="w-full h-11" disabled={saving}>
