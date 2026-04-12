@@ -53,6 +53,8 @@ function EmojiPicker({ value, onChange }) {
 
 /* ─── single category row ────────────────────────────────────────────────── */
 function CategoryRow({ cat, onEdit, onToggle }) {
+  const isProtected = cat.name === 'อาหาร'
+
   return (
     <div
       className={cn(
@@ -71,7 +73,14 @@ function CategoryRow({ cat, onEdit, onToggle }) {
 
       {/* Info */}
       <div className="flex-1 min-w-0">
-        <p className="font-semibold text-sm truncate">{cat.name}</p>
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <p className="font-semibold text-sm truncate">{cat.name}</p>
+          {isProtected && (
+            <span className="text-[10px] font-semibold bg-amber-100 text-amber-700 px-1.5 py-0.5 rounded-full shrink-0">
+              🔒 หมวดหลัก
+            </span>
+          )}
+        </div>
         {cat.budget_daily && (
           <p className="text-xs text-muted-foreground">
             งบ/วัน {formatCurrency(cat.budget_daily)}
@@ -81,29 +90,35 @@ function CategoryRow({ cat, onEdit, onToggle }) {
 
       {/* Actions */}
       <div className="flex items-center gap-1">
-        {/* Toggle active */}
-        <button
-          onClick={() => onToggle(cat)}
-          className={cn(
-            'h-11 w-11 flex items-center justify-center rounded-xl transition-colors',
-            cat.is_active ? 'text-primary' : 'text-muted-foreground',
-          )}
-          aria-label={cat.is_active ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}
-        >
-          <div
+        {/* Toggle active — hidden for protected categories */}
+        {isProtected ? (
+          <div className="h-11 w-11 flex items-center justify-center text-amber-400" title="หมวดนี้ไม่สามารถปิดใช้งานได้">
+            🔒
+          </div>
+        ) : (
+          <button
+            onClick={() => onToggle(cat)}
             className={cn(
-              'h-6 w-11 rounded-full transition-colors flex items-center px-0.5',
-              cat.is_active ? 'bg-primary' : 'bg-gray-200',
+              'h-11 w-11 flex items-center justify-center rounded-xl transition-colors',
+              cat.is_active ? 'text-primary' : 'text-muted-foreground',
             )}
+            aria-label={cat.is_active ? 'ปิดใช้งาน' : 'เปิดใช้งาน'}
           >
             <div
               className={cn(
-                'h-5 w-5 rounded-full bg-white shadow transition-transform',
-                cat.is_active ? 'translate-x-5' : 'translate-x-0',
+                'h-6 w-11 rounded-full transition-colors flex items-center px-0.5',
+                cat.is_active ? 'bg-primary' : 'bg-gray-200',
               )}
-            />
-          </div>
-        </button>
+            >
+              <div
+                className={cn(
+                  'h-5 w-5 rounded-full bg-white shadow transition-transform',
+                  cat.is_active ? 'translate-x-5' : 'translate-x-0',
+                )}
+              />
+            </div>
+          </button>
+        )}
 
         {/* Edit */}
         <button

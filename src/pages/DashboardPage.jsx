@@ -31,8 +31,10 @@ export function DashboardPage() {
 
   const [loading,        setLoading]        = useState(true)
   const [todayHousehold, setTodayHousehold] = useState(0)
+  const [todayFoodSpent, setTodayFoodSpent] = useState(0)
   const [todayBusiness,  setTodayBusiness]  = useState(0)
   const [budget,         setBudget]         = useState(null)
+  const [foodBudget,     setFoodBudget]     = useState(null)
   const [pendingCount,   setPendingCount]   = useState(0)
   const [recentH,        setRecentH]        = useState([])
   const [recentB,        setRecentB]        = useState([])
@@ -49,9 +51,9 @@ export function DashboardPage() {
     setLoading(true)
     const uid = user.id
     const [hTodayRes, bTodayRes, budgetRes, pendingRes, recentHRes, recentBRes] = await Promise.all([
-      supabase.from('household_expenses').select('amount').eq('user_id', uid).eq('expense_date', today),
+      supabase.from('household_expenses').select('amount, categories(name)').eq('user_id', uid).eq('expense_date', today),
       supabase.from('business_expenses').select('total_amount').eq('user_id', uid).eq('expense_date', today),
-      supabase.from('budgets').select('daily_budget').eq('user_id', uid).maybeSingle(),
+      supabase.from('budgets').select('daily_budget, food_budget').eq('user_id', uid).maybeSingle(),
       supabase.from('business_expenses').select('id', { count: 'exact', head: true }).eq('user_id', uid).eq('payment_status', 'pending'),
       supabase
         .from('household_expenses')
@@ -67,9 +69,12 @@ export function DashboardPage() {
         .limit(8),
     ])
 
-    setTodayHousehold((hTodayRes.data ?? []).reduce((s, r) => s + Number(r.amount), 0))
+    const hToday = hTodayRes.data ?? []
+    setTodayHousehold(hToday.reduce((s, r) => s + Number(r.amount), 0))
+    setTodayFoodSpent(hToday.filter(r => r.categories?.name === 'อาหาร').reduce((s, r) => s + Number(r.amount), 0))
     setTodayBusiness((bTodayRes.data ?? []).reduce((s, r) => s + Number(r.total_amount), 0))
     setBudget(budgetRes.data?.daily_budget ?? null)
+    setFoodBudget(budgetRes.data?.food_budget ?? null)
     setPendingCount(pendingRes.count ?? 0)
     setRecentH(recentHRes.data ?? [])
     setRecentB(recentBRes.data ?? [])
@@ -79,10 +84,14 @@ export function DashboardPage() {
   /* ── optimistic H ──────────────────────────────────────────── */
   const [optimisticH, setOptimisticH] = useState([])
 
+  function isFood(item) { return item?.categories?.name === 'อาหาร' }
+
   function onHAdd(item) {
     setOptimisticH(p => [item, ...p])
-    // เพิ่มยอดวันนี้เฉพาะเมื่อวันที่ของรายการ = วันนี้
-    if (item.expense_date === today) setTodayHousehold(p => p + Number(item.amount))
+    if (item.expense_date === today) {
+      setTodayHousehold(p => p + Number(item.amount))
+      if (isFood(item)) setTodayFoodSpent(p => p + Number(item.amount))
+    }
   }
   function onHReplace(tid, real) {
     setOptimisticH(p => p.map(i => i.id === tid ? real : i))
@@ -90,17 +99,25 @@ export function DashboardPage() {
   function onHRemove(tid) {
     setOptimisticH(p => {
       const rem = p.find(i => i.id === tid)
-      if (rem && rem.expense_date === today) setTodayHousehold(v => v - Number(rem.amount))
+      if (rem && rem.expense_date === today) {
+        setTodayHousehold(v => v - Number(rem.amount))
+        if (isFood(rem)) setTodayFoodSpent(v => v - Number(rem.amount))
+      }
       return p.filter(i => i.id !== tid)
     })
   }
   function onHSaved(updated) {
-    // คำนวณผลต่างยอดวันนี้: หักของเก่า (ถ้าเป็นวันนี้) + บวกของใหม่ (ถ้าเป็นวันนี้)
     const oldItem = [...optimisticH, ...recentH].find(e => e.id === updated.id)
     setTodayHousehold(v => {
       let next = v
       if (oldItem?.expense_date === today) next -= Number(oldItem.amount)
       if (updated.expense_date === today)  next += Number(updated.amount)
+      return next
+    })
+    setTodayFoodSpent(v => {
+      let next = v
+      if (oldItem?.expense_date === today && isFood(oldItem)) next -= Number(oldItem.amount)
+      if (updated.expense_date === today && isFood(updated))  next += Number(updated.amount)
       return next
     })
     setRecentH(p => p.map(e => e.id === updated.id ? updated : e))
@@ -141,8 +158,10 @@ export function DashboardPage() {
     const item = [...optimisticH, ...recentH].find(e => e.id === id)
     setRecentH(p => p.filter(e => e.id !== id))
     setOptimisticH(p => p.filter(e => e.id !== id))
-    // ลดยอดวันนี้เฉพาะเมื่อรายการนั้น expense_date = วันนี้
-    if (item?.expense_date === today) setTodayHousehold(p => p - Number(item.amount))
+    if (item?.expense_date === today) {
+      setTodayHousehold(p => p - Number(item.amount))
+      if (isFood(item)) setTodayFoodSpent(p => p - Number(item.amount))
+    }
     await supabase.from('household_expenses').delete().eq('id', id)
   }
   async function deleteB(id) {
@@ -167,6 +186,9 @@ export function DashboardPage() {
   const budgetRemaining = budget !== null ? budget - todayHousehold : null
   const budgetPct       = budget ? Math.min((todayHousehold / budget) * 100, 100) : 0
   const budgetOver      = budgetRemaining !== null && budgetRemaining < 0
+
+  const foodRemaining   = foodBudget !== null ? foodBudget - todayFoodSpent : null
+  const foodOver        = foodRemaining !== null && foodRemaining < 0
 
   return (
     <div className="pb-28 min-h-dvh bg-gray-50">
@@ -243,6 +265,28 @@ export function DashboardPage() {
             <div className="text-right text-xs text-muted-foreground shrink-0">
               <p>ตั้งไว้ {formatCurrency(budget)}</p>
               <p>ใช้ไป {formatCurrency(todayHousehold)}</p>
+            </div>
+          </div>
+        )}
+
+        {/* ── Food budget widget ───────────────────────────────── */}
+        {foodBudget !== null && (
+          <div className={`flex items-center gap-4 rounded-2xl p-4 shadow-sm ${foodOver ? 'bg-red-50 border border-red-200' : 'bg-white'}`}>
+            <div className={`h-12 w-12 rounded-xl flex items-center justify-center shrink-0 ${foodOver ? 'bg-red-100' : 'bg-orange-100'}`}>
+              {foodOver
+                ? <TrendingDown className="h-6 w-6 text-red-600" />
+                : <span className="text-2xl">🍚</span>
+              }
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="text-xs text-muted-foreground">{foodOver ? 'ใช้เกินงบอาหาร' : 'งบอาหารที่เหลือวันนี้'}</p>
+              <p className={`text-2xl font-bold ${foodOver ? 'text-red-600' : 'text-orange-600'}`}>
+                {foodOver ? '−' : ''}{formatCurrency(Math.abs(foodRemaining))}
+              </p>
+            </div>
+            <div className="text-right text-xs text-muted-foreground shrink-0">
+              <p>ตั้งไว้ {formatCurrency(foodBudget)}</p>
+              <p>ใช้ไป {formatCurrency(todayFoodSpent)}</p>
             </div>
           </div>
         )}

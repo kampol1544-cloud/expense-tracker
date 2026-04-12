@@ -6,6 +6,7 @@ import { todayISO, startOfWeekISO, startOfMonthISO, daysInCurrentMonth } from '@
 export function useBudget() {
   const { user } = useAuth()
   const [dailyBudget, setDailyBudget] = useState(null)
+  const [foodBudget,  setFoodBudget]  = useState(null)
   const [monthExpenses, setMonthExpenses] = useState([])
   const [loading, setLoading] = useState(true)
 
@@ -16,7 +17,7 @@ export function useBudget() {
     const [budgetRes, expensesRes] = await Promise.all([
       supabase
         .from('budgets')
-        .select('daily_budget')
+        .select('daily_budget, food_budget')
         .eq('user_id', user.id)
         .maybeSingle(),
       supabase
@@ -28,6 +29,7 @@ export function useBudget() {
     ])
 
     setDailyBudget(budgetRes.data?.daily_budget ?? null)
+    setFoodBudget(budgetRes.data?.food_budget ?? null)
     setMonthExpenses(expensesRes.data ?? [])
     setLoading(false)
   }, [user])
@@ -41,6 +43,10 @@ export function useBudget() {
   const weekSpent    = monthExpenses.filter(e => e.expense_date >= weekStart).reduce((s, e) => s + Number(e.amount), 0)
   const monthSpent   = monthExpenses.reduce((s, e) => s + Number(e.amount), 0)
 
+  const todayFoodSpent = monthExpenses
+    .filter(e => e.expense_date === today && e.categories?.name === 'อาหาร')
+    .reduce((s, e) => s + Number(e.amount), 0)
+
   const todayBudget  = dailyBudget
   const weekBudget   = dailyBudget !== null ? dailyBudget * 7 : null
   const monthBudget  = dailyBudget !== null ? dailyBudget * daysInCurrentMonth() : null
@@ -48,15 +54,18 @@ export function useBudget() {
   return {
     loading,
     dailyBudget,
+    foodBudget,
     todaySpent,
     weekSpent,
     monthSpent,
+    todayFoodSpent,
     todayBudget,
     weekBudget,
     monthBudget,
     todayRemaining:  todayBudget  !== null ? todayBudget  - todaySpent  : null,
     weekRemaining:   weekBudget   !== null ? weekBudget   - weekSpent   : null,
     monthRemaining:  monthBudget  !== null ? monthBudget  - monthSpent  : null,
+    foodRemaining:   foodBudget   !== null ? foodBudget   - todayFoodSpent : null,
     monthExpenses,
     refetch,
   }

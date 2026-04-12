@@ -7,11 +7,20 @@
  *   MINOR — new feature added
  *   PATCH — bug fix / small tweak
  */
-export const APP_VERSION  = '1.2.0'
-export const VERSION_DATE = '2026-04-11'
+export const APP_VERSION  = '1.3.0'
+export const VERSION_DATE = '2026-04-12'
 
 /** Changelog shown in Settings page */
 export const CHANGELOG = [
+  {
+    version: '1.3.0',
+    date: '2026-04-12',
+    notes: [
+      'แยกงบประมาณ: 🏠 ครัวเรือนรายวัน + 🍚 งบอาหาร (ไม่บังคับ)',
+      'แสดง widget งบอาหารบน Dashboard เมื่อตั้งค่าแล้ว',
+      'ป้องกันหมวด "อาหาร" ไม่ให้ปิดใช้งาน (🔒 หมวดหลัก)',
+    ],
+  },
   {
     version: '1.2.0',
     date: '2026-04-11',
