@@ -2,12 +2,12 @@ import { useEffect, useRef, useState } from 'react'
 import { supabase } from '@/lib/supabase'
 import { useAuth } from '@/context/AuthContext'
 import { useToast } from '@/context/ToastContext'
-import { todayISO, formatCurrency, cn } from '@/lib/utils'
+import { todayISO, startOfMonthISO, formatCurrency, cn } from '@/lib/utils'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { CategoryPicker } from './CategoryPicker'
-import { Loader2 } from 'lucide-react'
+import { Loader2, AlertTriangle } from 'lucide-react'
 
 const PAYMENT_OPTIONS = [
   { value: 'transfer',    label: 'โอนเงิน',    emoji: '📱' },
@@ -23,6 +23,58 @@ const EMPTY = {
   expense_date:   todayISO(),
 }
 
+/* ─── note autocomplete ───────────────────────────────────────────────── */
+function NoteAutocomplete({ value, onChange, suggestions }) {
+  const [open, setOpen] = useState(false)
+
+  const filtered = suggestions.filter(s =>
+    s.toLowerCase().includes(value.toLowerCase()) && s !== value
+  )
+  const showDropdown = open && filtered.length > 0
+
+  return (
+    <div className="relative">
+      <Input
+        placeholder="ระบุรายละเอียด เช่น ค่าไฟ, ค่าน้ำ..."
+        value={value}
+        onChange={e => { onChange(e.target.value); setOpen(true) }}
+        onFocus={() => setOpen(true)}
+        onBlur={() => setTimeout(() => setOpen(false), 150)}
+        className="h-12 text-base"
+      />
+      {showDropdown && (
+        <div className="absolute top-full left-0 right-0 z-50 bg-white border border-border rounded-xl shadow-lg mt-1 overflow-hidden max-h-40 overflow-y-auto">
+          {filtered.map(s => (
+            <button
+              key={s}
+              type="button"
+              onMouseDown={() => { onChange(s); setOpen(false) }}
+              className="w-full text-left px-4 py-2.5 text-sm hover:bg-gray-50 active:bg-gray-100 transition-colors"
+            >
+              {s}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+/* ─── duplicate warning banner ────────────────────────────────────────── */
+function DuplicateWarning({ note, amount, date }) {
+  const d = new Date(date + 'T00:00:00')
+  const dateStr = d.toLocaleDateString('th-TH', { day: 'numeric', month: 'short' })
+  return (
+    <div className="flex items-start gap-2 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2.5 mt-2">
+      <AlertTriangle className="h-4 w-4 text-amber-500 shrink-0 mt-0.5" />
+      <p className="text-xs text-amber-800 leading-relaxed">
+        มีรายการ <strong>"{note}"</strong> ในเดือนนี้แล้ว{' '}
+        <strong>{formatCurrency(amount)}</strong> ({dateStr}) — กด บันทึก ถ้าต้องการเพิ่มซ้ำ
+      </p>
+    </div>
+  )
+}
+
 /**
  * Bottom-sheet form for adding or editing a household expense.
  *
@@ -36,20 +88,22 @@ export function ExpenseSheet({
   open, onOpenChange,
   categories = [],
   editExpense = null,
-  onSaved,           // (updatedRow) → called after successful edit
-  onOptimisticAdd,   // (tempItem)
+  onSaved,             // (updatedRow) → called after successful edit
+  onOptimisticAdd,     // (tempItem)
   onOptimisticReplace, // (tempId, realRow)
   onOptimisticRemove,  // (tempId)
 }) {
   const { user }  = useAuth()
   const { toast } = useToast()
-  const [form, setForm] = useState(EMPTY)
-  const [saving, setSaving] = useState(false)
+  const [form, setForm]               = useState(EMPTY)
+  const [saving, setSaving]           = useState(false)
+  const [noteSuggestions, setNoteSuggestions] = useState([])
+  const [duplicate, setDuplicate]     = useState(null) // { amount, expense_date }
   const amountRef = useRef(null)
 
   const isEdit = !!editExpense
 
-  // Populate form when sheet opens
+  /* ── populate form when sheet opens ────────────────────────────── */
   useEffect(() => {
     if (!open) return
     if (editExpense) {
@@ -63,16 +117,49 @@ export function ExpenseSheet({
     } else {
       setForm({ ...EMPTY, expense_date: todayISO() })
     }
-    // Delay focus so the sheet animation can start
     setTimeout(() => amountRef.current?.focus(), 150)
   }, [open, editExpense])
+
+  /* ── fetch note history when sheet opens ────────────────────────── */
+  useEffect(() => {
+    if (!open || !user) return
+    supabase
+      .from('household_expenses')
+      .select('note')
+      .eq('user_id', user.id)
+      .not('note', 'is', null)
+      .then(({ data }) => {
+        const unique = [...new Set((data ?? []).map(r => r.note).filter(Boolean))].sort()
+        setNoteSuggestions(unique)
+      })
+  }, [open, user])
+
+  /* ── check for duplicate note in current month ───────────────────── */
+  useEffect(() => {
+    const trimmed = form.note.trim()
+    if (!trimmed || !user) { setDuplicate(null); return }
+
+    let cancelled = false
+    supabase
+      .from('household_expenses')
+      .select('id, amount, expense_date')
+      .eq('user_id', user.id)
+      .eq('note', trimmed)
+      .gte('expense_date', startOfMonthISO())
+      .then(({ data }) => {
+        if (cancelled) return
+        // exclude the item being edited from the duplicate check
+        const matches = (data ?? []).filter(r => r.id !== editExpense?.id)
+        setDuplicate(matches.length > 0 ? matches[0] : null)
+      })
+    return () => { cancelled = true }
+  }, [form.note, user, editExpense])
 
   function setField(key, val) {
     setForm(f => ({ ...f, [key]: val }))
   }
 
   function handleAmountChange(e) {
-    // Allow digits and single decimal point only
     const raw = e.target.value.replace(/[^0-9.]/g, '').replace(/(\..*)\./g, '$1')
     setField('amount', raw)
   }
@@ -114,7 +201,7 @@ export function ExpenseSheet({
       }
     } else {
       /* ── ADD (optimistic) ─────────────────────────────── */
-      const tempId    = `temp_${Date.now()}`
+      const tempId     = `temp_${Date.now()}`
       const selectedCat = categories.find(c => c.id === form.category_id)
       const optimistic = {
         id: tempId,
@@ -211,26 +298,32 @@ export function ExpenseSheet({
             </div>
           </div>
 
-          {/* ── Date + Note ─────────────────────────────────── */}
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <p className="text-sm font-medium">วันที่</p>
-              <Input
-                type="date"
-                value={form.expense_date}
-                onChange={e => setField('expense_date', e.target.value)}
-                className="h-12 text-base"
+          {/* ── Date ────────────────────────────────────────── */}
+          <div className="space-y-1">
+            <p className="text-sm font-medium">วันที่</p>
+            <Input
+              type="date"
+              value={form.expense_date}
+              onChange={e => setField('expense_date', e.target.value)}
+              className="h-12 text-base"
+            />
+          </div>
+
+          {/* ── Note with autocomplete + duplicate warning ──── */}
+          <div className="space-y-1">
+            <p className="text-sm font-medium">โน้ต / รายละเอียด</p>
+            <NoteAutocomplete
+              value={form.note}
+              onChange={v => setField('note', v)}
+              suggestions={noteSuggestions}
+            />
+            {duplicate && (
+              <DuplicateWarning
+                note={form.note.trim()}
+                amount={duplicate.amount}
+                date={duplicate.expense_date}
               />
-            </div>
-            <div className="space-y-1">
-              <p className="text-sm font-medium">โน้ต</p>
-              <Input
-                placeholder="ระบุเพิ่มเติม..."
-                value={form.note}
-                onChange={e => setField('note', e.target.value)}
-                className="h-12 text-base"
-              />
-            </div>
+            )}
           </div>
 
           {/* ── Save button ─────────────────────────────────── */}
