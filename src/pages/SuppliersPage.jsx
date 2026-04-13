@@ -9,9 +9,80 @@ import { Input } from '@/components/ui/input'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { SwipeableItem } from '@/components/household/SwipeableItem'
 import { ChannelPicker, ChannelBadge, CHANNEL_META } from '@/components/business/ChannelPicker'
-import { Plus, Phone, CreditCard, Loader2, Check, Trash2, Pencil, Copy, CheckCheck } from 'lucide-react'
+import { Plus, Phone, CreditCard, Loader2, Check, Trash2, Copy, CheckCheck, Building2 } from 'lucide-react'
 
-const EMPTY_FORM = { name: '', channel: 'supplier', phone: '', bank_account: '' }
+/* ─── thai banks ─────────────────────────────────────────────────────── */
+const BANKS = [
+  { code: 'BBL',   label: 'กรุงเทพ (BBL)' },
+  { code: 'KBANK', label: 'กสิกรไทย (KBANK)' },
+  { code: 'SCB',   label: 'ไทยพาณิชย์ (SCB)' },
+  { code: 'KTB',   label: 'กรุงไทย (KTB)' },
+  { code: 'BAY',   label: 'กรุงศรี (BAY)' },
+  { code: 'GSB',   label: 'ออมสิน (GSB)' },
+  { code: 'BAAC',  label: 'ธ.ก.ส. (BAAC)' },
+  { code: 'OTHER', label: 'อื่นๆ' },
+]
+
+const PRESET_LABELS = new Set(BANKS.filter(b => b.code !== 'OTHER').map(b => b.label))
+
+function bankCodeFromLabel(label) {
+  if (!label) return ''
+  const found = BANKS.find(b => b.code !== 'OTHER' && b.label === label)
+  return found ? found.code : 'OTHER'
+}
+
+/* ─── bank picker ────────────────────────────────────────────────────── */
+function BankPicker({ value, onChange }) {
+  const selectedCode = bankCodeFromLabel(value)
+  const isOther      = selectedCode === 'OTHER' && !!value
+
+  return (
+    <div className="space-y-2">
+      <div className="grid grid-cols-2 gap-2">
+        {BANKS.map(bank => {
+          const active = bank.code === 'OTHER'
+            ? isOther || (selectedCode === 'OTHER' && !value)
+            : selectedCode === bank.code
+          return (
+            <button
+              key={bank.code}
+              type="button"
+              onClick={() => {
+                if (bank.code === 'OTHER') {
+                  // clear preset, let user type custom
+                  onChange(PRESET_LABELS.has(value) ? '' : value)
+                } else {
+                  onChange(bank.label)
+                }
+              }}
+              className={cn(
+                'flex items-center justify-center gap-1.5 rounded-xl py-2.5 px-3 border-2 text-sm font-medium transition-all active:scale-95',
+                active
+                  ? 'border-primary bg-primary/5 text-primary'
+                  : 'border-border text-muted-foreground hover:bg-muted',
+              )}
+            >
+              <Building2 className="h-3.5 w-3.5 shrink-0" />
+              {bank.label}
+            </button>
+          )
+        })}
+      </div>
+      {/* custom input shown when OTHER is selected */}
+      {(selectedCode === 'OTHER' || (value && !PRESET_LABELS.has(value))) && (
+        <Input
+          placeholder="ระบุชื่อธนาคาร..."
+          value={PRESET_LABELS.has(value) ? '' : value}
+          onChange={e => onChange(e.target.value)}
+          className="h-11 text-base"
+          autoFocus
+        />
+      )}
+    </div>
+  )
+}
+
+const EMPTY_FORM = { name: '', channel: 'supplier', phone: '', bank_account: '', bank_name: '' }
 
 /* ─── confirm delete dialog ──────────────────────────────────────────── */
 function ConfirmDeleteDialog({ supplier, open, onConfirm, onCancel }) {
@@ -53,7 +124,6 @@ function SupplierCard({ supplier, onEdit, onDelete }) {
       setCopied(true)
       setTimeout(() => setCopied(false), 2000)
     } catch {
-      // fallback สำหรับ iOS Safari เก่า
       const el = document.createElement('textarea')
       el.value = supplier.bank_account
       document.body.appendChild(el)
@@ -66,7 +136,8 @@ function SupplierCard({ supplier, onEdit, onDelete }) {
   }
 
   return (
-    <SwipeableItem onDelete={onDelete}>
+    // onTap → edit (fixes bug: SwipeableItem overlay was blocking inline pencil button)
+    <SwipeableItem onDelete={onDelete} onTap={onEdit}>
       <div className="flex items-start gap-3 p-3 bg-white min-h-[64px]">
         {/* Icon */}
         <div className="h-12 w-12 rounded-xl bg-gray-100 flex items-center justify-center text-2xl shrink-0 mt-0.5">
@@ -82,6 +153,13 @@ function SupplierCard({ supplier, onEdit, onDelete }) {
           {supplier.phone && (
             <span className="flex items-center gap-1 text-xs text-muted-foreground mt-0.5">
               <Phone className="h-3 w-3" />{supplier.phone}
+            </span>
+          )}
+
+          {/* Bank name */}
+          {supplier.bank_name && (
+            <span className="flex items-center gap-1 text-xs text-muted-foreground mt-0.5">
+              <Building2 className="h-3 w-3" />{supplier.bank_name}
             </span>
           )}
 
@@ -108,14 +186,6 @@ function SupplierCard({ supplier, onEdit, onDelete }) {
             </div>
           )}
         </div>
-
-        {/* Edit button */}
-        <button
-          onClick={e => { e.stopPropagation(); onEdit() }}
-          className="h-10 w-10 rounded-xl bg-gray-100 flex items-center justify-center text-gray-500 active:bg-gray-200 shrink-0 mt-0.5"
-        >
-          <Pencil className="h-4 w-4" />
-        </button>
       </div>
     </SwipeableItem>
   )
@@ -127,11 +197,11 @@ export function SuppliersPage() {
   const { toast } = useToast()
   const { suppliers, loading, refetch } = useSuppliers()
 
-  const [sheetOpen,     setSheetOpen]     = useState(false)
-  const [editingId,     setEditingId]     = useState(null)
-  const [form,          setForm]          = useState(EMPTY_FORM)
-  const [saving,        setSaving]        = useState(false)
-  const [deleteTarget,  setDeleteTarget]  = useState(null) // supplier to confirm delete
+  const [sheetOpen,    setSheetOpen]    = useState(false)
+  const [editingId,    setEditingId]    = useState(null)
+  const [form,         setForm]         = useState(EMPTY_FORM)
+  const [saving,       setSaving]       = useState(false)
+  const [deleteTarget, setDeleteTarget] = useState(null)
 
   function setField(k, v) { setForm(f => ({ ...f, [k]: v })) }
 
@@ -143,7 +213,13 @@ export function SuppliersPage() {
 
   function openEdit(s) {
     setEditingId(s.id)
-    setForm({ name: s.name, channel: s.channel, phone: s.phone ?? '', bank_account: s.bank_account ?? '' })
+    setForm({
+      name:         s.name,
+      channel:      s.channel,
+      phone:        s.phone        ?? '',
+      bank_account: s.bank_account ?? '',
+      bank_name:    s.bank_name    ?? '',
+    })
     setSheetOpen(true)
   }
 
@@ -159,8 +235,9 @@ export function SuppliersPage() {
       user_id:      user.id,
       name:         form.name.trim(),
       channel:      form.channel,
-      phone:        form.phone.trim() || null,
+      phone:        form.phone.trim()        || null,
       bank_account: form.bank_account.trim() || null,
+      bank_name:    form.bank_name.trim()    || null,
     }
 
     const { error } = editingId
@@ -251,7 +328,7 @@ export function SuppliersPage() {
         )}
       </div>
 
-      {/* ── Add / Edit sheet ──────────────────────── */}
+      {/* ── Add / Edit dialog ─────────────────────────────── */}
       <Dialog open={sheetOpen} onOpenChange={setSheetOpen}>
         <DialogContent>
           <DialogHeader>
@@ -291,6 +368,12 @@ export function SuppliersPage() {
               />
             </div>
 
+            {/* Bank name picker */}
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium">ธนาคาร</label>
+              <BankPicker value={form.bank_name} onChange={v => setField('bank_name', v)} />
+            </div>
+
             {/* Bank account */}
             <div className="space-y-1.5">
               <label className="text-sm font-medium">เลขบัญชีธนาคาร</label>
@@ -312,7 +395,7 @@ export function SuppliersPage() {
         </DialogContent>
       </Dialog>
 
-      {/* ── Delete confirmation ───────────────────── */}
+      {/* ── Delete confirmation ───────────────────────────── */}
       <ConfirmDeleteDialog
         supplier={deleteTarget}
         open={!!deleteTarget}
